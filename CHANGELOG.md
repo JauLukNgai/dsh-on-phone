@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.18
+
+- **DSH 0.3.0-rc.2 is a declared peer**, so the bundle gate loads the plugin on the 3.0 line without an exact-version exemption. Its client packages this layer adapts — `connection`, `ui-settings`, `ui-sidebar`, `ui-layout`, `ui-conversation`, `ui-renderer`, `ui-session`, `web` — plus `host/webserver` are byte-identical to 0.2.2-rc.5, and the compatibility checker reports `DSH compatibility ok: 0.3.0-rc.2 (renderer-v2)`, so no UI logic had to change.
+- **The development dependencies move to 0.3.0-rc.2**, which requires Cordis `~4.2.0`; `@deepseek-ai/cordis` follows to `^4.2.0` (the plugin's peer range `^4.0.1` already admitted it). Typecheck and the full test suite pass against the new line.
+
 ## 0.8.17
 
 - **The drawer backdrop follows the shell's drawer state again on DSH 0.2.2.** 0.2.2 moved that state from a hashed `_collapsed` class on the sidebar root onto the layout frame (`data-sidebar-collapsed`, with `data-sidebar-drawer` marking the phone-width drawer mode), and in drawer mode the root no longer carries `_collapsed` at all: the sidebar stays wide while it animates. The old probe therefore read "expanded" forever, kept this layer's full-viewport backdrop live, and left it covering the composer in portrait — a tap landed on the dim instead of the input. The layer now reads the frame attribute when the shell publishes one and falls back to the class for older hosts.
