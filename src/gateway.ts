@@ -60,6 +60,7 @@ import { addressAllowed, isLoopbackAddress, type ParsedCidr, RequestTrustPolicy 
 import { relayUpgradedWebSocket } from './websocket-frames.js'
 import { DEFLATE_EXTENSION, offersPerMessageDeflate } from './websocket-deflate.js'
 import { clampHistoryPageBody, HISTORY_PAGE_PATH, HistoryPageBudget } from './history-page-clamp.js'
+import { UPSTREAM_CREDENTIAL_HEADER } from './upstream-auth.js'
 import type { DeviceStore } from './storage.js'
 import { listComputerImages, readComputerImage } from './computer-images.js'
 import {
@@ -916,6 +917,7 @@ export class MobileAccessGateway {
     store: DeviceStore,
     private readonly extensions?: MobileAccessService,
     private readonly upstreamAuthenticatedUrl?: string,
+    private readonly upstreamCredential?: string,
   ) {
     this.listenerTlsEnabled = config.tls.mode === 'provided'
     this.tlsEnabled = config.publicTls
@@ -1622,6 +1624,18 @@ export class MobileAccessGateway {
     }
   }
 
+  /**
+   * Stamp this activation's credential on an upstream request.
+   *
+   * On DSH 0.3.0 the Host authenticates a forward through a provider registered
+   * on `connection.authentication` rather than a session cookie, so every
+   * request this gateway forwards has to carry the secret that provider reads.
+   * @param headers - The headers about to be sent upstream.
+   */
+  private stampUpstreamAuth(headers: OutgoingHttpHeaders): void {
+    if (this.upstreamCredential !== undefined) headers[UPSTREAM_CREDENTIAL_HEADER] = this.upstreamCredential
+  }
+
   private async exchangeUpstreamCookie(): Promise<string> {
     const authenticatedUrl = this.upstreamAuthenticatedUrl
     if (authenticatedUrl === undefined) throw new HttpError(502, 'upstream_unavailable')
@@ -1700,6 +1714,7 @@ export class MobileAccessGateway {
       const upstreamHeaders = sanitizeRequestHeaders(request, this.config.upstreamOrigin)
       const upstreamCookie = await this.upstreamCookieHeader()
       if (upstreamCookie !== undefined) upstreamHeaders.cookie = upstreamCookie
+      this.stampUpstreamAuth(upstreamHeaders)
       upstreamHeaders['accept-encoding'] = 'identity'
       const proxied = await new Promise<IncomingMessage>((resolve, reject) => {
         const upstreamRequest = requestHttp({
@@ -1866,6 +1881,7 @@ export class MobileAccessGateway {
             accept: 'text/javascript',
             'accept-encoding': 'identity',
             ...(upstreamCookie === undefined ? {} : { cookie: upstreamCookie }),
+            ...(this.upstreamCredential === undefined ? {} : { [UPSTREAM_CREDENTIAL_HEADER]: this.upstreamCredential }),
           },
           agent: false,
         })
@@ -1944,6 +1960,7 @@ export class MobileAccessGateway {
       const upstreamHeaders = sanitizeRequestHeaders(request, this.config.upstreamOrigin)
       const upstreamCookie = await this.upstreamCookieHeader()
       if (upstreamCookie !== undefined) upstreamHeaders.cookie = upstreamCookie
+      this.stampUpstreamAuth(upstreamHeaders)
       if (clamped !== undefined) upstreamHeaders['content-length'] = String(clamped.body.byteLength)
       const upstreamResponse = new Promise<IncomingMessage>((resolve, reject) => {
         const upstreamRequest = requestHttp({
@@ -2154,6 +2171,7 @@ export class MobileAccessGateway {
         'Sec-WebSocket-Version: 13',
       ]
       if (upstreamCookie !== undefined) requestLines.push(`Cookie: ${upstreamCookie}`)
+      if (this.upstreamCredential !== undefined) requestLines.push(`${UPSTREAM_CREDENTIAL_HEADER}: ${this.upstreamCredential}`)
       const protocol = headerValue(request.headers, 'sec-websocket-protocol')
       if (protocol !== undefined) requestLines.push(`Sec-WebSocket-Protocol: ${protocol}`)
       // The client's `Sec-WebSocket-Extensions` is deliberately not forwarded:

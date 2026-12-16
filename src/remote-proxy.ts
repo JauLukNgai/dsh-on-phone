@@ -41,6 +41,7 @@ import {
 import { relayUpgradedWebSocket } from './websocket-frames.js'
 import { DEFLATE_EXTENSION, offersPerMessageDeflate } from './websocket-deflate.js'
 import { clampHistoryPageBody, HISTORY_PAGE_PATH, HistoryPageBudget } from './history-page-clamp.js'
+import { UPSTREAM_CREDENTIAL_HEADER } from './upstream-auth.js'
 import {
   MAX_TELEMETRY_BODY_BYTES,
   TelemetryLog,
@@ -76,6 +77,8 @@ export interface RemotePassthroughProxyOptions {
   readonly resolveUpstream: () => URL
   /** Produce the authenticated session URL for the given upstream origin, if available. */
   readonly resolveAuthenticatedUrl?: (upstream: URL) => string | undefined
+  /** Per-activation credential the Host's `connection.authentication` provider accepts. */
+  readonly upstreamCredential?: string
   readonly upstreamTimeoutMs?: number
   readonly maxBodyBytes?: number
   readonly maxWebSockets?: number
@@ -252,6 +255,9 @@ export class RemotePassthroughProxy {
     const pageRequest = clamped === undefined ? undefined : summarizePageRequest(body)
     const upstream = this.options.resolveUpstream()
     const upstreamHeaders = sanitizeRequestHeaders(request, upstream)
+    if (this.options.upstreamCredential !== undefined) {
+      upstreamHeaders[UPSTREAM_CREDENTIAL_HEADER] = this.options.upstreamCredential
+    }
     if (clamped !== undefined) upstreamHeaders['content-length'] = String(clamped.body.byteLength)
     // The document is rewritten below, so it has to arrive uncompressed.
     const document = method === 'GET' && target.decodedPathname === '/'
@@ -496,6 +502,9 @@ export class RemotePassthroughProxy {
         'Sec-WebSocket-Version: 13',
       ]
       if (upstreamCookie !== undefined) requestLines.push(`Cookie: ${upstreamCookie}`)
+      if (this.options.upstreamCredential !== undefined) {
+        requestLines.push(`${UPSTREAM_CREDENTIAL_HEADER}: ${this.options.upstreamCredential}`)
+      }
       const protocol = request.headers['sec-websocket-protocol']
       if (protocol !== undefined) requestLines.push(`Sec-WebSocket-Protocol: ${protocol}`)
       // The client's `Sec-WebSocket-Extensions` is deliberately not forwarded:

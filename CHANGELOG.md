@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.19
+
+- **The phone lands in the app again on DSH 0.3.0 rather than the Host's sign-in page.** 0.3.0 removed `connection.authenticatedUrl()` and moved credential verification into the `connection.authentication` provider registry, so the LAN gateway and the Tailscale passthrough could no longer mint a browser session and the Host answered with "Connect to this Host" — a page the desktop app cannot approve, because its remote-connection UI returns early whenever `dshDesktop` is present. One activation now registers a provider on `connection.authentication`, and both loopback proxies stamp a per-activation credential on every request they forward upstream — document, bundle, API and WebSocket upgrade alike — which the Host admits as the owner. Hosts without that registry (0.2.x and earlier) keep the existing session-cookie path.
+- Unit coverage for the credential (constant-time compare, either header carrier) and for the provider wiring (only this activation's credential is admitted, one owner peer is reused, older Hosts are a no-op).
+
 ## 0.8.18
 
 - **DSH 0.3.0-rc.2 is a declared peer**, so the bundle gate loads the plugin on the 3.0 line without an exact-version exemption. Its client packages this layer adapts — `connection`, `ui-settings`, `ui-sidebar`, `ui-layout`, `ui-conversation`, `ui-renderer`, `ui-session`, `web` — plus `host/webserver` are byte-identical to 0.2.2-rc.5, and the compatibility checker reports `DSH compatibility ok: 0.3.0-rc.2 (renderer-v2)`, so no UI logic had to change.

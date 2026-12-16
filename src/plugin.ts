@@ -36,6 +36,11 @@ import { TailscaleServeController } from './tailscale-serve.js'
 import { RemotePassthroughProxy } from './remote-proxy.js'
 import { resolveLiveUpstream } from './upstream.js'
 import {
+  createUpstreamCredential,
+  matchesUpstreamCredential,
+  readUpstreamCredential,
+} from './upstream-auth.js'
+import {
   materializeManagedSetup,
   parseManagedSetup,
   selectLanNetwork,
@@ -60,8 +65,23 @@ export const name = 'dsh-on-phone'
 /** The stock WebServer serves the control card; Connection authenticates the loopback DSH origin. */
 export const inject = ['webServer', 'commands', 'connection']
 
+/** Request facts the Host hands a `connection.authentication` provider. */
+interface UpstreamRequestFacts {
+  readonly headers: Headers | Readonly<Record<string, string | readonly string[] | undefined>>
+}
+
+interface ConnectionAuthenticationLike {
+  register(provider: { authenticate(request: UpstreamRequestFacts): unknown }): () => unknown
+}
+
+interface UpstreamPeer {
+  readonly signal?: AbortSignal
+}
+
 interface BrowserAuthenticatedConnection {
   authenticatedUrl?: (baseUrl: string) => string
+  authentication?: ConnectionAuthenticationLike
+  createPeer?: (options: { readonly principal: { readonly kind: 'owner' } }) => UpstreamPeer
 }
 
 function upstreamAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | undefined {
@@ -69,6 +89,40 @@ function upstreamAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | u
   return typeof connection?.authenticatedUrl === 'function'
     ? connection.authenticatedUrl(upstreamOrigin.origin)
     : undefined
+}
+
+/**
+ * Admit the requests this plugin's loopback proxies forward to the Host.
+ *
+ * DSH 0.3.0 replaced the `connection.authenticatedUrl()` shortcut with a
+ * provider registry on `connection.authentication`. Without a provider the
+ * Host answers a phone with its "Connect to this Host" login page, and the
+ * desktop app — the only signed-in client — hides the remote-connection UI, so
+ * nobody could approve the pairing. Both proxies therefore stamp a
+ * per-activation secret on every upstream request, and this registration
+ * accepts exactly those forwards as the owner, the same trust the proxies
+ * already required before relaying anything. Older Hosts have no such
+ * registry; there the `authenticatedUrl` session cookie still applies.
+ * @param ctx - Plugin context carrying the Host Connection service.
+ * @param credential - The per-activation secret both proxies stamp.
+ * @returns A disposer withdrawing the provider; a no-op on older Hosts.
+ */
+export function installUpstreamAuthentication(ctx: Context, credential: string): () => void {
+  const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
+  const authentication = connection?.authentication
+  const createPeer = connection?.createPeer
+  if (typeof authentication?.register !== 'function' || typeof createPeer !== 'function') return () => {}
+  let peer: UpstreamPeer | undefined
+  const owner = (): UpstreamPeer => {
+    if (peer === undefined || peer.signal?.aborted === true) peer = createPeer({ principal: { kind: 'owner' } })
+    return peer
+  }
+  const unregister = authentication.register({
+    authenticate: request => matchesUpstreamCredential(readUpstreamCredential(request.headers), credential)
+      ? owner()
+      : undefined,
+  })
+  return () => { void unregister() }
 }
 
 /** The authoritative live loopback origin of this process's web server, when bound to loopback. */
@@ -205,6 +259,9 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   const mobileAccess: MobileAccessService = createMobileAccessService(ctx)
   const template = loopbackTemplate(loaded)
   const liveWebOrigin = webServerOrigin(ctx)
+  // One secret per activation; both loopback proxies stamp it on what they
+  // forward, and installUpstreamAuthentication() accepts exactly those.
+  const upstreamCredential = createUpstreamCredential()
   const resolveUpstream = (): URL => resolveLiveUpstream(template.upstreamOrigin.origin, liveWebOrigin)
   const resolveAuthenticatedUrl = (upstream: URL): string | undefined => upstreamAuthenticatedUrl(ctx, upstream)
   const stateDirectory = dirname(template.stateFile)
@@ -251,6 +308,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
       mobileAccess,
       upstreamAuthenticatedUrl(ctx, upstream),
+      upstreamCredential,
     )
     await candidate.start()
     lanGateway = candidate
@@ -288,6 +346,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   const remoteProxy = new RemotePassthroughProxy({
     resolveUpstream,
     resolveAuthenticatedUrl,
+    upstreamCredential,
     upstreamTimeoutMs: template.upstreamTimeoutMs,
     maxBodyBytes: template.maxBodyBytes,
     maxWebSockets: template.maxWebSockets,
@@ -418,6 +477,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   await ctx.effect(async () => {
     const unregister = ctx.webServer.register(adminRoute)
     const unregisterFrontend = ctx.webServer.register(mobileFrontendRoute)
+    const disposeUpstreamAuth = installUpstreamAuthentication(ctx, upstreamCredential)
     const disposeMobileCommand = ctx.commands.register({
       name: 'mobile',
       description: '按需求修改 DSH Mobile 的手机端界面或添加电脑端能力',
@@ -446,6 +506,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     } catch (error) {
       unregister()
       unregisterFrontend()
+      disposeUpstreamAuth()
       disposeMobileCommand()
       await remoteControllers.tailscale.close()
       await lanController.close()
@@ -456,6 +517,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     return async () => {
       unregister()
       unregisterFrontend()
+      disposeUpstreamAuth()
       disposeMobileCommand()
       await remoteControllers.tailscale.close()
       await lanController.close()
