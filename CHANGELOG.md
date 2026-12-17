@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.20
+
+- **Fixes the 0.8.19 activation failure on DSH 0.3.0.** Reading `connection.authentication` straight off the plugin context aborted activation with cordis's `cannot get property "connection.authentication" without inject` — the entry failed, so the LAN gateway never started, the Tailscale Serve target was gone and the control card sat at "remote access is not enabled". The provider is now registered from a scoped `ctx.inject(['connection.authentication'], …)`, the same shape the Host's own auth plugins use; a Host without that registry (0.2.x and earlier) simply keeps the session-cookie path instead of failing to load.
+- The provider's unit coverage now also pins both of those no-op paths (no registry, no `createPeer`).
+
 ## 0.8.19
 
 - **The phone lands in the app again on DSH 0.3.0 rather than the Host's sign-in page.** 0.3.0 removed `connection.authenticatedUrl()` and moved credential verification into the `connection.authentication` provider registry, so the LAN gateway and the Tailscale passthrough could no longer mint a browser session and the Host answered with "Connect to this Host" — a page the desktop app cannot approve, because its remote-connection UI returns early whenever `dshDesktop` is present. One activation now registers a provider on `connection.authentication`, and both loopback proxies stamp a per-activation credential on every request they forward upstream — document, bundle, API and WebSocket upgrade alike — which the Host admits as the owner. Hosts without that registry (0.2.x and earlier) keep the existing session-cookie path.

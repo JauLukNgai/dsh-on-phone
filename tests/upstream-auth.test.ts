@@ -41,17 +41,31 @@ describe('upstream credential', () => {
 })
 
 describe('host authentication provider', () => {
+  type Provider = { authenticate(request: { headers: Record<string, string> }): unknown }
+
+  /** Minimal Context around Connection: `ctx.inject` runs only when the dep exists. */
+  function fakeCtx(service: { authentication?: unknown; createPeer?: unknown } | undefined) {
+    const connection: Record<string, unknown> = service === undefined ? {} : { ...service }
+    const scope = { connection }
+    return {
+      connection,
+      inject(deps: readonly string[], callback: (scope: unknown) => void) {
+        // Like cordis: the callback runs only when every requested service is
+        // present, and simply never fires on a Host without the registry.
+        if (deps.includes('connection.authentication') && 'authentication' in connection) callback(scope)
+        return { dispose: () => {} }
+      },
+    } as unknown as Context
+  }
+
   it('admits only requests carrying this activation\'s credential, as the owner peer', () => {
-    type Provider = { authenticate(request: { headers: Record<string, string> }): unknown }
     let provider: Provider | undefined
     const peer = { signal: new AbortController().signal }
     const createPeer = vi.fn(() => peer)
-    const ctx = {
-      connection: {
-        authentication: { register: (value: Provider) => { provider = value; return () => {} } },
-        createPeer,
-      },
-    } as unknown as Context
+    const ctx = fakeCtx({
+      authentication: { register: (value: Provider) => { provider = value; return () => {} } },
+      createPeer,
+    })
     const dispose = installUpstreamAuthentication(ctx, 'secret')
     expect(provider).toBeDefined()
     expect(provider?.authenticate({ headers: {} })).toBeUndefined()
@@ -65,6 +79,12 @@ describe('host authentication provider', () => {
   })
 
   it('is a no-op on Hosts without the authentication registry', () => {
-    expect(() => installUpstreamAuthentication({ connection: {} } as unknown as Context, 'secret')).not.toThrow()
+    const dispose = installUpstreamAuthentication(fakeCtx({ createPeer: vi.fn() }), 'secret')
+    expect(dispose).not.toThrow()
+    expect(dispose()).toBeUndefined()
+  })
+
+  it('is a no-op on Hosts without createPeer', () => {
+    expect(() => installUpstreamAuthentication(fakeCtx({ authentication: { register: vi.fn() } }), 'secret')).not.toThrow()
   })
 })

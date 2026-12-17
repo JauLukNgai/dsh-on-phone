@@ -109,20 +109,29 @@ function upstreamAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | u
  */
 export function installUpstreamAuthentication(ctx: Context, credential: string): () => void {
   const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
-  const authentication = connection?.authentication
   const createPeer = connection?.createPeer
-  if (typeof authentication?.register !== 'function' || typeof createPeer !== 'function') return () => {}
-  let peer: UpstreamPeer | undefined
-  const owner = (): UpstreamPeer => {
-    if (peer === undefined || peer.signal?.aborted === true) peer = createPeer({ principal: { kind: 'owner' } })
-    return peer
-  }
-  const unregister = authentication.register({
-    authenticate: request => matchesUpstreamCredential(readUpstreamCredential(request.headers), credential)
-      ? owner()
-      : undefined,
+  if (typeof createPeer !== 'function') return () => {}
+  // The registry only exists on DSH 0.3.0+; a scoped injection lets this plugin
+  // keep activating (with the old session-cookie path) on Hosts that lack it.
+  // Reading `connection.authentication` directly would abort activation with
+  // "cannot get property \"connection.authentication\" without inject".
+  const fork = (ctx as Context & {
+    readonly inject: (deps: readonly string[], callback: (scope: Context) => void) => { dispose(): unknown }
+  }).inject(['connection.authentication'], (scope) => {
+    const authentication = (scope as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection?.authentication
+    if (typeof authentication?.register !== 'function') return
+    let peer: UpstreamPeer | undefined
+    const owner = (): UpstreamPeer => {
+      if (peer === undefined || peer.signal?.aborted === true) peer = createPeer({ principal: { kind: 'owner' } })
+      return peer
+    }
+    authentication.register({
+      authenticate: request => matchesUpstreamCredential(readUpstreamCredential(request.headers), credential)
+        ? owner()
+        : undefined,
+    })
   })
-  return () => { void unregister() }
+  return () => { void fork.dispose() }
 }
 
 /** The authoritative live loopback origin of this process's web server, when bound to loopback. */
