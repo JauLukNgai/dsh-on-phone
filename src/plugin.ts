@@ -109,8 +109,11 @@ function upstreamAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | u
  */
 export function installUpstreamAuthentication(ctx: Context, credential: string): () => void {
   const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
-  const createPeer = connection?.createPeer
-  if (typeof createPeer !== 'function') return () => {}
+  if (connection === undefined || typeof connection.createPeer !== 'function') return () => {}
+  // Bind the receiver: a detached method reference throws inside the Host's
+  // authenticate() call, and the registry turns that into a 503
+  // "authentication unavailable" for the whole page.
+  const createPeer = connection.createPeer.bind(connection)
   // The registry only exists on DSH 0.3.0+; a scoped injection lets this plugin
   // keep activating (with the old session-cookie path) on Hosts that lack it.
   // Reading `connection.authentication` directly would abort activation with
@@ -126,9 +129,17 @@ export function installUpstreamAuthentication(ctx: Context, credential: string):
       return peer
     }
     authentication.register({
-      authenticate: request => matchesUpstreamCredential(readUpstreamCredential(request.headers), credential)
-        ? owner()
-        : undefined,
+      authenticate: request => {
+        try {
+          return matchesUpstreamCredential(readUpstreamCredential(request.headers), credential) ? owner() : undefined
+        } catch (error) {
+          // The Host's registry turns a provider throw into a 503 rendered on
+          // every page ("authentication unavailable"), so a failure here must
+          // degrade to "not mine" — the Host's own login answers instead.
+          ctx.logger?.warn?.('dsh-on-phone upstream provider failed', error)
+          return undefined
+        }
+      },
     })
   })
   return () => { void fork.dispose() }

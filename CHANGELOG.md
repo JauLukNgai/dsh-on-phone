@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.21
+
+- **Fixes the 503 "authentication unavailable" page on DSH 0.3.0.** 0.8.20 detached `connection.createPeer` into a local variable, so the call lost its service receiver and threw inside the Host's `connection.authentication.authenticate()`; the registry catches a provider throw and turns it into `{ rejection: 503 }` — which the Host's root route renders as "authentication unavailable" for every visitor. The method is now bound to its service. Which is also why 0.8.20's own request path never reached the page: the provider threw before the Host could admit the request at all.
+
 ## 0.8.20
 
 - **Fixes the 0.8.19 activation failure on DSH 0.3.0.** Reading `connection.authentication` straight off the plugin context aborted activation with cordis's `cannot get property "connection.authentication" without inject` — the entry failed, so the LAN gateway never started, the Tailscale Serve target was gone and the control card sat at "remote access is not enabled". The provider is now registered from a scoped `ctx.inject(['connection.authentication'], …)`, the same shape the Host's own auth plugins use; a Host without that registry (0.2.x and earlier) simply keeps the session-cookie path instead of failing to load.

@@ -84,6 +84,18 @@ describe('host authentication provider', () => {
     expect(dispose()).toBeUndefined()
   })
 
+  it('degrades to "not mine" when peer creation fails instead of throwing', () => {
+    let provider: Provider | undefined
+    const createPeer = vi.fn(() => { throw new Error('boom') })
+    const ctx = fakeCtx({
+      authentication: { register: (value: Provider) => { provider = value; return () => {} } },
+      createPeer,
+    })
+    installUpstreamAuthentication(ctx, 'secret')
+    expect(() => provider?.authenticate({ headers: { [UPSTREAM_CREDENTIAL_HEADER]: 'secret' } })).not.toThrow()
+    expect(provider?.authenticate({ headers: { [UPSTREAM_CREDENTIAL_HEADER]: 'secret' } })).toBeUndefined()
+  })
+
   it('is a no-op on Hosts without createPeer', () => {
     expect(() => installUpstreamAuthentication(fakeCtx({ authentication: { register: vi.fn() } }), 'secret')).not.toThrow()
   })
