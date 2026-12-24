@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.22
+
+- **DSH 0.3.0-rc.5 is a declared peer.** Between 0.3.0-rc.2 and rc.5 the client packages this layer adapts — `connection`, `ui-settings`, `ui-sidebar`, `ui-layout`, `ui-conversation`, `ui-renderer`, `ui-session`, `web`, `locale`, `ui-theme` — plus `host/webserver`, `host/authentication-token`, `host/authentication-desktop`, `interaction/commands` and `llm/llm` are unchanged; the only source difference in the surfaces this plugin touches is `ui-user-questions` gaining a host-enforced `autoReject` countdown on blocking question cards, and the contract check still reports `DSH compatibility ok: 0.3.0-rc.5 (renderer-v2)`. No plugin logic changed.
+- The development dependencies move to 0.3.0-rc.5, which requires Cordis `~4.2.1`; `@deepseek-ai/cordis` follows to `^4.2.1` (the plugin's peer range `^4.0.1` already admitted it). TypeScript is pinned to 7.0.2 and `rolldown-plugin-dts` to 0.28.8: a fresh resolve of `^7.0.2` picks TypeScript 7.1.2, on which tsdown 0.23.1's declaration build fails (`useCaseSensitiveFileNames`).
+
 ## 0.8.21
 
 - **Fixes the 503 "authentication unavailable" page on DSH 0.3.0.** 0.8.20 detached `connection.createPeer` into a local variable, so the call lost its service receiver and threw inside the Host's `connection.authentication.authenticate()`; the registry catches a provider throw and turns it into `{ rejection: 503 }` — which the Host's root route renders as "authentication unavailable" for every visitor. The method is now bound to its service. Which is also why 0.8.20's own request path never reached the page: the provider threw before the Host could admit the request at all.
