@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { boundContextSummary, createUserMessage, type ContextFormed } from '@deepseek-ai/dsh-llm/message'
+import type {} from '@deepseek-ai/dsh-llm/types'
 // Side-effect type import: activates dsh-commands' Context augmentation so
 // `ctx.commands` and its handler types resolve without a runtime dependency.
 import type {} from '@deepseek-ai/dsh-commands'
@@ -52,7 +53,9 @@ import {
 // cordis-host-runner do exactly this). 0.2.0-rc.2 dropped the old shared
 // `plugin` kind, so this plugin declares its own — which also labels the
 // collapsed context row after the plugin instead of after a generic kind.
-declare module '@deepseek-ai/dsh-llm' {
+// 0.4.0 moved the merge target to the `/types` entry (declaring on the root is
+// a type-only mismatch that can silently drop the kind).
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** One `/mobile` request handed to the agent as plugin context, not as a user bubble. */
     'dsh-on-phone': { readonly kind: 'dsh-on-phone' } & ContextFormed
@@ -118,9 +121,23 @@ export function installUpstreamAuthentication(ctx: Context, credential: string):
   // keep activating (with the old session-cookie path) on Hosts that lack it.
   // Reading `connection.authentication` directly would abort activation with
   // "cannot get property \"connection.authentication\" without inject".
+  // 0.4.0 renamed the associated service key to `connection:authentication`
+  // (cordis normalizes the old dot form for now, but that shim is temporary);
+  // older Hosts only know the dot name, so pick whichever this Host provides.
+  const authenticationKey = ((): string => {
+    try {
+      const read = (ctx as Context & { readonly get?: (name: string) => unknown }).get
+      if (typeof read === 'function' && read.call(ctx, 'connection:authentication') !== undefined) {
+        return 'connection:authentication'
+      }
+    } catch {
+      // Fall through to the pre-0.4.0 key.
+    }
+    return 'connection.authentication'
+  })()
   const fork = (ctx as Context & {
     readonly inject: (deps: readonly string[], callback: (scope: Context) => void) => { dispose(): unknown }
-  }).inject(['connection.authentication'], (scope) => {
+  }).inject([authenticationKey], (scope) => {
     const authentication = (scope as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection?.authentication
     if (typeof authentication?.register !== 'function') return
     let peer: UpstreamPeer | undefined

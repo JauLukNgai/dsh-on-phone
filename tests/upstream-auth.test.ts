@@ -84,6 +84,25 @@ describe('host authentication provider', () => {
     expect(dispose()).toBeUndefined()
   })
 
+  it('prefers the 0.4.0 colon service key when the Host provides it', () => {
+    const seen: string[] = []
+    const connection = {
+      authentication: { register: () => () => {} },
+      createPeer: () => ({ signal: new AbortController().signal }),
+    }
+    const ctx = {
+      connection,
+      get: (name: string) => name === 'connection:authentication' ? connection.authentication : undefined,
+      inject: (deps: readonly string[], callback: (scope: unknown) => void) => {
+        seen.push(...deps)
+        callback({ connection })
+        return { dispose: () => {} }
+      },
+    } as unknown as Context
+    installUpstreamAuthentication(ctx, 'secret')
+    expect(seen).toEqual(['connection:authentication'])
+  })
+
   it('degrades to "not mine" when peer creation fails instead of throwing', () => {
     let provider: Provider | undefined
     const createPeer = vi.fn(() => { throw new Error('boom') })

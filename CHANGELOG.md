@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.23
+
+- **DSH 0.4.0-rc.2 is a declared peer**, so the bundle gate loads the plugin on the 0.4 line; the frontend contract check reports `DSH compatibility ok: 0.4.0-rc.2 (renderer-v2)`.
+- **0.4.0 Cordis associated service keys moved from `.` to `:`.** The authentication provider registration now injects `connection:authentication` when the Host provides it and keeps the dotted `connection.authentication` for 0.3.x Hosts (0.4.0 still normalizes the dot form through its compatibility shim, but that shim is temporary).
+- **LLM map declarations merge on `@deepseek-ai/dsh-llm/types`**, as 0.4.0 moved `MessageSourceMap` off the package root; the plugin's own `dsh-on-phone` source kind follows it.
+- The compatibility checker now accepts `remote:settings` alongside `remote.settings` for the settings-persistence contract, and the dev dependencies move to 0.4.0-rc.2 (Cordis `~4.3.0` → `^4.3.0`).
+
 ## 0.8.22
 
 - **DSH 0.3.0-rc.5 is a declared peer.** Between 0.3.0-rc.2 and rc.5 the client packages this layer adapts — `connection`, `ui-settings`, `ui-sidebar`, `ui-layout`, `ui-conversation`, `ui-renderer`, `ui-session`, `web`, `locale`, `ui-theme` — plus `host/webserver`, `host/authentication-token`, `host/authentication-desktop`, `interaction/commands` and `llm/llm` are unchanged; the only source difference in the surfaces this plugin touches is `ui-user-questions` gaining a host-enforced `autoReject` countdown on blocking question cards, and the contract check still reports `DSH compatibility ok: 0.3.0-rc.5 (renderer-v2)`. No plugin logic changed.

@@ -196,10 +196,14 @@ const settingsTrustOwners = await searchPackage('packages/client/ui-settings/src
 // the spoof stays in place for the older hosts we still declare support for.
 // Neither shape present means the settings page moved again and this gateway has
 // not been taught its new trust path.
+// 0.4.0 renamed associated service keys from `.` to `:` (`remote:settings`);
+// the old spelling still runs through cordis's compatibility shim, so either
+// form proves the page persists settings through the Host.
 const settingsPersistsThroughRemote = settingsSource.includes("'remote.settings'")
+  || settingsSource.includes("'remote:settings'")
 if (settingsTrustOwners.length === 0 && !settingsPersistsThroughRemote) {
   throw new Error(
-    `DSH settings trust contract changed: ${root.version} neither asks about isLoopback nor persists through remote.settings (searched packages/client/ui-settings/src)`
+    `DSH settings trust contract changed: ${root.version} neither asks about isLoopback nor persists through remote.settings / remote:settings (searched packages/client/ui-settings/src)`
   )
 }
 
